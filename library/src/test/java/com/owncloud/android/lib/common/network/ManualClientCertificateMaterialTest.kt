@@ -28,7 +28,10 @@ class ManualClientCertificateMaterialTest {
         val password = "for-tests-only".toCharArray()
         val original = KeyStore.getInstance("PKCS12").apply { load(contents.inputStream(), password) }
         val entry =
-            original.getEntry(original.aliases().nextElement(), KeyStore.PasswordProtection(password)) as KeyStore.PrivateKeyEntry
+            original.getEntry(
+                original.aliases().nextElement(),
+                KeyStore.PasswordProtection(password)
+            ) as KeyStore.PrivateKeyEntry
         val normalized = ManualClientCertificateMaterial.normalize(contents, password)
         val identity = ManualClientCertificateMaterial.read(normalized)
         assertArrayEquals(entry.privateKey.encoded, identity.privateKey.encoded)
@@ -45,10 +48,11 @@ class ManualClientCertificateMaterialTest {
     @Test
     fun fileWithoutPrivateKeyIsRejected() {
         val empty = KeyStore.getInstance("PKCS12").apply { load(null, CharArray(0)) }
-        val contents = ByteArrayOutputStream().use {
-            empty.store(it, CharArray(0))
-            it.toByteArray()
-        }
+        val contents =
+            ByteArrayOutputStream().use {
+                empty.store(it, CharArray(0))
+                it.toByteArray()
+            }
         assertThrows(GeneralSecurityException::class.java) {
             ManualClientCertificateMaterial.normalize(contents, CharArray(0))
         }
