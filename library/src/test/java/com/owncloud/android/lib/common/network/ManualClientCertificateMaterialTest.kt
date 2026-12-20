@@ -27,8 +27,8 @@ class ManualClientCertificateMaterialTest {
         val contents = fixture()
         val password = "for-tests-only".toCharArray()
         val original = KeyStore.getInstance("PKCS12").apply { load(contents.inputStream(), password) }
-        val entry = original.getEntry(original.aliases().nextElement(), KeyStore.PasswordProtection(password))
-            as KeyStore.PrivateKeyEntry
+        val entry =
+            original.getEntry(original.aliases().nextElement(), KeyStore.PasswordProtection(password)) as KeyStore.PrivateKeyEntry
         val normalized = ManualClientCertificateMaterial.normalize(contents, password)
         val identity = ManualClientCertificateMaterial.read(normalized)
         assertArrayEquals(entry.privateKey.encoded, identity.privateKey.encoded)

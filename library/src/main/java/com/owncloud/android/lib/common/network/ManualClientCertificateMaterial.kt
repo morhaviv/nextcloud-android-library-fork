@@ -17,7 +17,10 @@ internal object ManualClientCertificateMaterial {
     private const val ENTRY_ALIAS = "client"
     private val internalPassword = CharArray(0)
 
-    fun normalize(original: ByteArray, password: CharArray): ByteArray {
+    fun normalize(
+        original: ByteArray,
+        password: CharArray
+    ): ByteArray {
         val source = KeyStore.getInstance("PKCS12").apply {
             load(ByteArrayInputStream(original), password)
         }

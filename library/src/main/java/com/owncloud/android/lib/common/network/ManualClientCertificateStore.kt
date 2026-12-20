@@ -29,6 +29,7 @@ object ManualClientCertificateStore {
     const val MAX_PKCS12_BYTES = 2 * 1024 * 1024
     private const val KEY_ALIAS = "NextcloudImportedClientCertificatesV1"
     private const val KEY_SIZE_BITS = 256
+    private const val MAX_PORT = 65535
     private const val GCM_IV_LENGTH = 12
     private const val GCM_TAG_BITS = 128
     private const val FORMAT_VERSION: Byte = 2
@@ -42,7 +43,7 @@ object ManualClientCertificateStore {
 
     private fun serverKey(hostname: String, port: Int): String {
         val host = hostname.lowercase(Locale.ROOT)
-        require(host.isNotEmpty() && host.none { it.isWhitespace() || it in "/\\@#?" } && port in 1..65535) {
+        require(host.isNotEmpty() && host.none { it.isWhitespace() || it in "/\\@#?" } && port in 1..MAX_PORT) {
             "Invalid TLS hostname or port"
         }
         return "$host:$port"
@@ -95,27 +96,13 @@ object ManualClientCertificateStore {
             val identity = ManualClientCertificateMaterial.read(normalized)
             val encrypted = encrypt(normalized, server)
             try {
-                writeAtomically(AtomicFile(file(context, server)), encrypted)
+                AtomicFile(file(context, server)).writeEncrypted(encrypted)
             } finally {
                 encrypted.fill(0)
             }
             identities[server] = identity
         } finally {
             normalized.fill(0)
-        }
-    }
-
-    private fun writeAtomically(target: AtomicFile, encrypted: ByteArray) {
-        val stream = target.startWrite()
-        try {
-            stream.write(encrypted)
-            target.finishWrite(stream)
-        } catch (exception: IOException) {
-            target.failWrite(stream)
-            throw exception
-        } catch (exception: RuntimeException) {
-            target.failWrite(stream)
-            throw exception
         }
     }
 
@@ -203,5 +190,19 @@ object ManualClientCertificateStore {
         cipher.init(Cipher.DECRYPT_MODE, aesKey(), GCMParameterSpec(GCM_TAG_BITS, iv))
         cipher.updateAAD(server.toByteArray(Charsets.UTF_8))
         return cipher.doFinal(encrypted, HEADER_LENGTH, encrypted.size - HEADER_LENGTH)
+    }
+}
+
+private fun AtomicFile.writeEncrypted(encrypted: ByteArray) {
+    val stream = startWrite()
+    var finished = false
+    try {
+        stream.write(encrypted)
+        finishWrite(stream)
+        finished = true
+    } finally {
+        if (!finished) {
+            failWrite(stream)
+        }
     }
 }
