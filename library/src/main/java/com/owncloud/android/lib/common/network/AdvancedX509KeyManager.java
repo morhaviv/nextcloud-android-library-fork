@@ -56,6 +56,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Set;
 
+import javax.net.ssl.SSLSession;
+import javax.net.ssl.SSLSocket;
 import javax.net.ssl.X509ExtendedKeyManager;
 import javax.net.ssl.X509KeyManager;
 
@@ -324,10 +326,15 @@ public class AdvancedX509KeyManager
     * @return keychain alias to use for this connection
     */
    private String chooseAlias(String[] keyTypes, Principal[] issuers, @NonNull Socket socket) {
-      // Determine connection parameters
-      String hostname = socket.getInetAddress().getHostName();
-      int port = socket.getPort();
-      return chooseAlias(keyTypes, issuers, hostname, port);
+      // Only a TLS peer hostname, never a reverse-DNS result, may select a manual certificate.
+      if (socket instanceof SSLSocket sslSocket) {
+         SSLSession session = sslSocket.getHandshakeSession();
+         if (session != null && session.getPeerHost() != null &&
+                 ManualClientCertificateStore.isConfigured(context, session.getPeerHost(), session.getPeerPort())) {
+            return ManualClientCertificateStore.aliasFor(session.getPeerHost(), session.getPeerPort());
+         }
+      }
+      return chooseKeyChainAlias(keyTypes, issuers, socket.getInetAddress().getHostName(), socket.getPort());
    }
 
    /**
@@ -339,6 +346,15 @@ public class AdvancedX509KeyManager
     * @return keychain alias to use for this connection
     */
    private String chooseAlias(String[] keyTypes, Principal[] issuers, @NonNull String hostname, int port) {
+      // A configured manual identity takes precedence over Android KeyChain. A damaged identity
+      // deliberately does not fall back to the system certificate picker.
+      if (ManualClientCertificateStore.isConfigured(context, hostname, port)) {
+         return ManualClientCertificateStore.aliasFor(hostname, port);
+      }
+      return chooseKeyChainAlias(keyTypes, issuers, hostname, port);
+   }
+
+   private String chooseKeyChainAlias(String[] keyTypes, Principal[] issuers, String hostname, int port) {
       // Select certificate for one connection at a time. This is important if multiple connections to the same host
       // are started in a short time and avoids prompting the user with multiple dialogs for the same host.
       synchronized (AdvancedX509KeyManager.class) {
@@ -387,7 +403,8 @@ public class AdvancedX509KeyManager
    @Override
    public String chooseServerAlias(String keyType, Principal[] issuers, @NonNull Socket socket) {
       Log_OC.d(TAG, "chooseServerAlias(keyType=" + keyType + ", issuers=" + Arrays.toString(issuers) + ")");
-      return chooseAlias(new String[]{keyType}, issuers, socket);
+      return chooseKeyChainAlias(new String[]{keyType}, issuers,
+              socket.getInetAddress().getHostName(), socket.getPort());
    }
 
    @Override
@@ -405,6 +422,14 @@ public class AdvancedX509KeyManager
    @Override
    public X509Certificate[] getCertificateChain(@NonNull String alias) {
       Log_OC.d(TAG, "getCertificateChain(alias=" + alias + ")");
+      if (alias.startsWith(ManualClientCertificateStore.ALIAS_PREFIX)) {
+         try {
+            return ManualClientCertificateStore.getCertificateChain(context, alias);
+         } catch (Exception e) {
+            Log_OC.e(TAG, "Unable to load manual client certificate chain", e);
+            return null;
+         }
+      }
       AKMAlias akmAlias = new AKMAlias(alias);
       if (akmAlias.getType() == KEYCHAIN) {
          try {
@@ -430,6 +455,14 @@ public class AdvancedX509KeyManager
    @Override
    public PrivateKey getPrivateKey(@NonNull String alias) {
       Log_OC.d(TAG, "getPrivateKey(alias=" + alias + ")");
+      if (alias.startsWith(ManualClientCertificateStore.ALIAS_PREFIX)) {
+         try {
+            return ManualClientCertificateStore.getPrivateKey(context, alias);
+         } catch (Exception e) {
+            Log_OC.e(TAG, "Unable to load manual client private key", e);
+            return null;
+         }
+      }
       AKMAlias akmAlias = new AKMAlias(alias);
       if (akmAlias.getType() == KEYCHAIN) {
          try {
